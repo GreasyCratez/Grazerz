@@ -1,0 +1,28 @@
+{
+  "name": "Grazerz",
+  "manufacturer": "GreasyCratez",
+  "version": "0.2.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "Grzr",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "GRAZERZ",
+  "knobs": [
+    { "parameter": 7, "label": "Size" },
+    { "parameter": 6, "label": "Pitch" },
+    { "parameter": 4, "label": "Mix" }
+  ],
+  "shiftKnobs": [
+    { "parameter": 1, "label": "Grab" },
+    { "parameter": 2, "label": "AGR" },
+    { "parameter": 8, "label": "F/R" }
+  ],
+  "file32": "VST/grazerz-arm32.so",
+  "file64": "VST/grazerz-arm64.so",
+  "description": "A granular sample-slice repeater. It grazes tiny slices off what you play and repeats them, pitched up in steps, forward or backward, grabbed by hand or on a clock.",
+  "author": "GreasyCratez",
+  "url": "",
+  "license": "MIT"
+}
