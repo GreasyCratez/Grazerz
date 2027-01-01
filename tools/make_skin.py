@@ -14,6 +14,9 @@ between Mix and Pitch, as on the pedal, so it is touch on this page and the firs
 The footswitches sit under the wordmark, so a frame down to them would cut it: they are touch here.
 Expression is column A on EXP.
 
+0.2.1: both pedal pages lie on the butcher-block desk (tools/chassis/desk.png, tools/desk_wood.py) with wood showing
+round the deck; the pedal is at 95 %. BENT is untouched.
+
 Usage: make_skin.py <build/params.json> <out skins dir> [--preview <dir>]
 MIT, (c) 2026 GreasyCratez.
 """
@@ -80,8 +83,8 @@ METAL = (148, 142, 128)
 FLAKE = (224, 218, 202)
 SLOT = (42, 26, 22)
 # Terracotta ink on the taupe panel: the family's panel, this pedal's colour.
-PANEL_INK = mute((176, 78, 40), 0.82, 0.92)
-PANEL_SOFT = mute((176, 78, 40), 0.55, 0.78)
+PANEL_INK = (112, 34, 12)                 # rust, dark enough to read on the stone panel
+PANEL_SOFT = (104, 44, 24)
 INK_DARK = (48, 32, 26)
 BG_TOP, BG_BOT = (36, 28, 24), (14, 12, 11)
 W, HT = 1280, 628
@@ -113,8 +116,20 @@ TRAILS_XY = (820, 318)
 
 
 # The deck (right of the rendered pedal): four Q-Link columns. Volume, the footswitches and every face control are touch.
-DECK = (386, 8, 886, 612)
-DCX = (505, 715, 925, 1135)
+MARGIN = 26                       # wood showing round the deck
+GAP_DECK = 22                     # wood between the pedal and the deck
+
+
+def _pedal_right():
+    """The pedal's right-most solid pixel on the screen (its side wall), read off the plate."""
+    a = np.asarray(Image.open(os.path.join(CHASSIS, "pedal.png")).convert("RGBA"))[..., 3]
+    return int(np.where((a > 200).any(axis=0))[0].max())
+
+
+DECK_X = _pedal_right() + GAP_DECK
+DECK = (DECK_X, MARGIN, W - MARGIN - DECK_X, HT - 2 * MARGIN)
+_MID = DECK_X + DECK[2] // 2
+DCX = (_MID - 315, _MID - 105, _MID + 105, _MID + 315)
 DK, DCW, DPW = 76, 120, 92        # deck knob, its cell width, its value window
 DK_TOP = 140                      # knob top
 DT_Y = 300                        # toggle row top
@@ -165,7 +180,7 @@ def downsample(im, w, h):
 def linear(w, h, c1, c2):
     t = np.linspace(0, 1, h, dtype=np.float32)[:, None]
     arr = np.array(c1, np.float32) * (1 - t)[..., None] + np.array(c2, np.float32) * t[..., None]
-    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB").resize((w, h))   # arr is 1 px wide
 
 
 def blur_arr(a, r):
@@ -524,11 +539,26 @@ def treadle_strip(frames=48):
     return strip
 
 
+def desk():
+    """Behind everything: the butcher-block desk, lit like the pedal (tools/chassis/desk.png, render_pedal.py --desk)."""
+    im = Image.open(os.path.join(CHASSIS, "desk.png")).convert("RGBA")
+    if im.size != (W, HT):
+        sys.exit("make_skin: tools/chassis/desk.png must be %dx%d" % (W, HT))
+    return im
+
+
+def lay_panel(im, pan, x, y):
+    """Lay the deck on the desk: a tight contact shadow and a wider soft one, thrown right and down like the pedal's."""
+    a = pan.getchannel("A")
+    for dx, dy, blur, alpha in ((2, 3, 2.5, 150), (7, 10, 13, 115)):
+        sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        sh.paste((18, 10, 4, alpha), (x + dx, y + dy), a)
+        im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(blur)))
+    im.alpha_composite(pan, (x, y))
+
+
 def plate(page, x, y, w, h, seed):
     k = 2
-    sh = Image.new("RGBA", page.size, (0, 0, 0, 0))
-    ImageDraw.Draw(sh).rounded_rectangle([x + 4, y + 8, x + w + 3, y + h + 5], radius=16, fill=(0, 0, 0, 140))
-    comp(page, sh.filter(ImageFilter.GaussianBlur(8)))
     bm = np.asarray(rr_mask(w, h, 16, k), np.float32) / 255.0
     hgt = blur_arr(bm, 3.5 * k) * 7 * k
     alb = flake_metal(w * k, h * k, METAL, seed)
@@ -537,10 +567,11 @@ def plate(page, x, y, w, h, seed):
     d = ImageDraw.Draw(im)
     d.rounded_rectangle([1, 1, w * k - 2, h * k - 2], radius=16 * k, outline=(78, 62, 48, 230), width=k + 1)
     d.rounded_rectangle([8 * k, 8 * k, (w - 8) * k, (h - 8) * k], radius=12 * k, outline=rgba(PANEL_INK, 80), width=k)
-    comp(page, downsample(im, w, h), (x, y))
+    pan = downsample(im, w, h)
     sc = screw(16)
-    for sx, sy in ((x + 12, y + 12), (x + w - 28, y + 12), (x + 12, y + h - 28), (x + w - 28, y + h - 28)):
-        comp(page, sc, (sx, sy))
+    for sx, sy in ((12, 12), (w - 28, 12), (12, h - 28), (w - 28, h - 28)):
+        comp(pan, sc, (sx, sy))
+    lay_panel(page, pan, x, y)
 
 
 def slot(page, cx, y, w, h=VAL_H):
@@ -839,16 +870,18 @@ def grain_corner(page, box):
 
 
 def draw_pedal_tab():
-    page = Image.open(os.path.join(CHASSIS, "pedal.png")).convert("RGBA")
-    if page.size != (W, HT):
+    pedal = Image.open(os.path.join(CHASSIS, "pedal.png")).convert("RGBA")
+    if pedal.size != (W, HT):
         sys.exit("make_skin: tools/chassis/pedal.png must be %dx%d" % (W, HT))
+    page = desk()
+    page.alpha_composite(pedal)                  # before the deck: its shadow must not dim the deck's print
     x0, y0, dw, dh = DECK
     plate(page, x0, y0, dw, dh, 21)
     grain_corner(page, (x0 + dw - 220, y0 + dh - 230, x0 + dw - 8, y0 + dh - 8))
     d = ImageDraw.Draw(page)
-    tracked(d, (x0 + 34, 38), "THE PEDAL", jura(20), rgba(PANEL_INK), track=1.8, anchor="lm")
-    tracked(d, (x0 + 176, 38), "FOUR Q-LINK COLUMNS  ·  EXP TAB: TREADLE, EDGE, WIDTH", jura(15), rgba(PANEL_SOFT), track=1.6, anchor="lm")
-    d.line([(x0 + 28, 58), (x0 + dw - 28, 58)], fill=rgba(PANEL_INK, 90), width=1)
+    tracked(d, (x0 + 34, y0 + 28), "THE PEDAL", jura(20), rgba(PANEL_INK), track=1.8, anchor="lm")
+    tracked(d, (x0 + 176, y0 + 28), "FOUR Q-LINK COLUMNS  ·  EXP TAB: TREADLE, EDGE, WIDTH", jura(15), rgba(PANEL_SOFT), track=1.6, anchor="lm")
+    d.line([(x0 + 28, y0 + 47), (x0 + dw - 28, y0 + 47)], fill=rgba(PANEL_INK, 90), width=1)
     ink = rgba(PANEL_INK)
     for cx, name in zip(DCX, ("GRAB", "MIX", "PITCH", "SIZE")):
         fit_label(page, (cx, DK_TOP - 18), name, jura(16), ink, 110, track=1.4)
@@ -864,24 +897,24 @@ def draw_pedal_tab():
              "SIZE is how long a slice is.", "", "AGR grabs on its own clock.", "XPD points the EXP jack at Pitch or Size.",
              "F/R plays the slice backward.")
     for i, t in enumerate(lines):
-        d.text((x0 + 262, 424 + i * 22), t, font=body, fill=rgba(INK_DARK))
-    gc_mark.stamp(page, x0 + 34, y0 + dh - 70, MARK_W, rgba(PANEL_INK, 230))
+        d.text((x0 + dw // 2 - 181, 412 + i * 21), t, font=body, fill=rgba(INK_DARK))
+    gc_mark.stamp(page, x0 + 34, y0 + dh - 78, MARK_W, rgba(PANEL_INK, 230))
     return page.convert("RGB")
 
 
 def draw_exp_tab():
-    page = linear(W, HT, BG_TOP, BG_BOT).convert("RGBA")
-    plate(page, 8, 8, W - 16, HT - 16, 33)
-    grain_corner(page, (W - 210, HT - 220, W - 14, HT - 14))
+    page = desk()
+    plate(page, MARGIN, MARGIN, W - 2 * MARGIN, HT - 2 * MARGIN, 33)
+    grain_corner(page, (W - MARGIN - 202, HT - MARGIN - 212, W - MARGIN - 6, HT - MARGIN - 6))
     d = ImageDraw.Draw(page)
-    tracked(d, (40, 36), "EXPRESSION", jura(20), rgba(PANEL_INK), track=1.8, anchor="lm")
-    tracked(d, (230, 36), "THE JACK ON THE TOP LIP", jura(15), rgba(PANEL_SOFT), track=1.6, anchor="lm")
-    d.line([(28, 56), (W - 28, 56)], fill=rgba(PANEL_INK, 90), width=1)
+    tracked(d, (MARGIN + 38, MARGIN + 28), "EXPRESSION", jura(20), rgba(PANEL_INK), track=1.8, anchor="lm")
+    tracked(d, (MARGIN + 228, MARGIN + 28), "THE JACK ON THE TOP LIP", jura(15), rgba(PANEL_SOFT), track=1.6, anchor="lm")
+    d.line([(MARGIN + 28, MARGIN + 47), (W - MARGIN - 28, MARGIN + 47)], fill=rgba(PANEL_INK, 90), width=1)
     # heel / toe sit in the treadle cell's side margins
     tracked(d, (120, 250), "HEEL", jura(14), rgba(PANEL_SOFT), track=1.4)
     tracked(d, (300, 250), "TOE", jura(14), rgba(PANEL_SOFT), track=1.4)
     for cx, cy, name in ((560, 168, "EDGE"), (560, 300, "WIDTH")):
-        fit_label(page, (cx, cy - OBK // 2 - 16), name, jura(15), rgba(PANEL_INK), 100, track=1.2)
+        fit_label(page, (cx, cy - OBK // 2 - 20), name, jura(15), rgba(PANEL_INK), 100, track=1.2)
         ticks(d, cx, cy, OBK // 2 + 6, rgba(PANEL_INK), 5)
         slot(page, cx, cy + OBK // 2 + 8, 72)
     body = font(FONT_MED, 17)
@@ -897,7 +930,7 @@ def draw_exp_tab():
         "Heel is the bottom.",
     )
     for i, t in enumerate(lines):
-        d.text((860, 110 + i * 26), t, font=body, fill=rgba(mix(PANEL_INK, (255, 244, 230), 0.25)))
+        d.text((860, 110 + i * 26), t, font=body, fill=rgba(INK_DARK))
     gc_mark.stamp(page, 860, 520, MARK_W, rgba(PANEL_INK, 230))
     return page.convert("RGB")
 
@@ -951,12 +984,17 @@ def face_pointer_strip(name, frames=127, sweep=280.0):
     return strip
 
 
+TOG_CUT = 8      # rows of bare enamel cut off each toggle patch's top, so its key clears the knob cells above
+
+
 def toggle_patch(name, pos):
     """One rendered toggle position, feathered into the plate at its edges."""
     x0, y0, w, h = ANCH["toggles"][name]["patch"]
     im = Image.open(os.path.join(CHASSIS, "tog_%s_%d.png" % (name.lower(), pos))).convert("RGBA")
     if im.size != (w, h):
         sys.exit("make_skin: tog_%s_%d.png is %s, anchors.json says %s" % (name.lower(), pos, im.size, (w, h)))
+    im = im.crop((0, TOG_CUT, w, h))
+    h -= TOG_CUT
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32) + 0.5
     edge = np.minimum(np.minimum(xx, w - xx), np.minimum(yy, h - yy))
     im.putalpha(Image.fromarray((np.clip((edge - 1.0) / 6.0, 0, 1) * 255).astype(np.uint8), "L"))
@@ -989,6 +1027,7 @@ def pedal_widgets():
     # the rendered pedal's own controls first: the toggle patches are the widest, so the knob pointers land on top
     for nm, param in (("AGR", "AGR"), ("XPD", "XPD"), ("FR", "F/R")):
         x0, y0, w, h = ANCH["toggles"][nm]["patch"]
+        y0, h = y0 + TOG_CUT, h - TOG_CUT
         wg.append(dict(kind="key", param=param, x=x0, y=y0, w=w, h=h, img="fp_" + nm.lower(), col="", face=True))
     for nm in ("Volume", "Grab", "Mix", "Pitch", "Size"):
         x, y = face_origin(nm)
@@ -1179,10 +1218,10 @@ def build_tui(cell_defs):
     defs.extend(bdefs.items())
     pw, ew = pedal_widgets(), exp_widgets()
     tabs = [obj(("version", 1), ("tabName", "PEDAL"), ("fnKeyIndex", 0), ("fnKeySubIndex", 0),
-                ("componentDefinition", component_definition([], tui_children(pw), bgc, bg_image="bg_pedal.png")),
+                ("componentDefinition", component_definition([], tui_children(pw), "ff5e4330", bg_image="bg_pedal.png")),
                 ("qlinkBoundsData", [column_qrect(pw, c) for c in "ABCD"])),
             obj(("version", 1), ("tabName", "EXP"), ("fnKeyIndex", 1), ("fnKeySubIndex", 0),
-                ("componentDefinition", component_definition([], tui_children(ew), bgc, bg_image="bg_exp.png")),
+                ("componentDefinition", component_definition([], tui_children(ew), "ff5e4330", bg_image="bg_exp.png")),
                 ("qlinkBoundsData", [column_qrect(ew, c, 8) for c in "AB"])),
             obj(("version", 1), ("tabName", "BENT"), ("fnKeyIndex", 2), ("fnKeySubIndex", 0),
                 ("componentDefinition", component_definition([], bchildren, bgc, bg_image="bg_bent.png")),

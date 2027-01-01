@@ -16,3 +16,9 @@ is." Audit against `briefs/Grazerz-ref/photo_front.jpg`:
 
 `face_paint.py` now needs scipy (distance transforms for the echo lines). `build_all.py` does not run it.
 Q-Links.json byte-identical to 0.1.1; the deck is unchanged.
+
+## Desk and margins (0.2.1)
+
+Both pedal pages lie on `tools/chassis/desk.png` (`render_pedal.py -- --desk`, wood from `desk_wood.py`), 26 px round
+the deck, pedal at 95 %. Draw order: desk, pedal plate, deck. Toggle patches are cut 8 px at the top (`TOG_CUT`) so
+their keys clear the knob cells. BENT unchanged.
